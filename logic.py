@@ -942,6 +942,15 @@ def _clean_extra(key, value):
         if d is not None and str(value).strip() != "":
             return int(d) if d == d.to_integral_value() else float(d)
         return str(value).strip()
+    if key == "paymentTerms":
+        # Payment Terms must be a plain number (e.g. number of days).
+        txt = str(value).strip()
+        if txt == "":
+            return ""
+        d = _parse_decimal(txt)
+        if d is None:
+            raise UserError("Payment Terms must be a number (e.g. 30).")
+        return int(d) if d == d.to_integral_value() else float(d)
     return value.strip() if isinstance(value, str) else value
 
 

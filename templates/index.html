@@ -3211,6 +3211,9 @@
         } else if (ex.key === 'poAmount') {
           extraHtml += '<div class="field"><label>' + ex.label + '</label>' +
             '<input type="number" id="extra-' + ex.key + '" placeholder="Enter ' + ex.label + '" min="0" step="1"></div>';
+        } else if (ex.key === 'paymentTerms') {
+          extraHtml += '<div class="field"><label>' + ex.label + '</label>' +
+            '<input type="number" id="extra-' + ex.key + '" placeholder="Enter ' + ex.label + ' (number)" min="0" step="any" inputmode="decimal"></div>';
         } else if (ex.dropdown === 'vendor') {
           var options = '<option value="">Select vendor...</option>' + vendorsCache.map(function(v) {
             return '<option value="' + escapeHtml(v) + '">' + escapeHtml(v) + '</option>';
