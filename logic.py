@@ -451,10 +451,21 @@ def imsApprovalGetQtyMasterForProject(project):
             "from ims_qty_master where project = %s order by id",
             (project,),
         ).fetchall()
+    # Some master rows have a blank UOM: borrow it from the same material elsewhere (other rows / projects / past requests).
+    fallback = {}
+    if any(not (r["uom"] or "").strip() for r in rows):
+        with db.connection() as conn:
+            for t_name, t_col in (("ims_qty_master", "material_name"), ("ims_requests", "material_name")):
+                for u in conn.execute(
+                    "select lower(trim(%s)) as k, trim(uom) as uom, count(*) as n from %s "
+                    "where coalesce(trim(uom), '') <> '' group by 1, 2 order by n desc" % (t_col, t_name)
+                ).fetchall():
+                    fallback.setdefault(u["k"], u["uom"])
     return [
         {
             "constructionType": r["construction_type"],
-            "block": r["block"], "lot": r["lot"], "materialName": r["material_name"], "uom": r["uom"] or "",
+            "block": r["block"], "lot": r["lot"], "materialName": r["material_name"],
+            "uom": (r["uom"] or "").strip() or fallback.get((r["material_name"] or "").strip().lower(), ""),
             "totalQty": _num(r["total_qty"]), "remaining": _num(r["remaining"]),
         }
         for r in rows

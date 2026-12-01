@@ -1746,6 +1746,9 @@
       }
       qtyInput.value = '';
       uomInput.value = uom || '';
+      // No UOM anywhere in the master for this material: let the user type it instead of leaving the entry stuck.
+      uomInput.disabled = !!uom;
+      uomInput.placeholder = uom ? '' : 'UOM not in master - type it (e.g. NOS, KG, CFT)';
       var remNum = Number(remaining);
       if (isNaN(remNum) || remNum <= 0) {
         qtyInput.disabled = true;
@@ -1763,6 +1766,8 @@
       document.getElementById('f-quantity').disabled = true;
       document.getElementById('f-quantity').placeholder = 'Select a material first...';
       document.getElementById('f-uom').value = '';
+      document.getElementById('f-uom').disabled = true;
+      document.getElementById('f-uom').placeholder = 'Select a material first...';
       document.getElementById('remainingHint').textContent = 'Enter the quantity you need. It will be deducted from the Remaining value in "Material Quantity Master" for this combination, and restored if the entry is cancelled.';
     }
 
