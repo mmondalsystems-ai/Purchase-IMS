@@ -221,6 +221,9 @@ function ImsSupabaseSync_formatDelayCols_(sheet, entries) {
   var rows = Math.max(sheet.getMaxRows() - 1, 1);
   (entries || []).forEach(function (e) {
     if (/_delay_days$/.test(e.key)) sheet.getRange(2, e.col, rows, 1).setNumberFormat('0.00');
+    // PO Amount and Payment Terms are plain numbers; Sheets would otherwise show them in a date format.
+    if (e.key === 'poEntry_poAmount') sheet.getRange(2, e.col, rows, 1).setNumberFormat('0.##');
+    if (e.key === 'poEntry_paymentTerms') sheet.getRange(2, e.col, rows, 1).setNumberFormat('0.##');
   });
 }
 
@@ -229,7 +232,7 @@ function ImsSupabaseSync_fixDelayFormat() {
   var sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(ImsSupabaseSync_DEFAULT_TAB);
   var info = ImsSupabaseSync_readMap_(sheet);
   ImsSupabaseSync_formatDelayCols_(sheet, info.entries);
-  SpreadsheetApp.getActiveSpreadsheet().toast('Delay (days) columns are now plain numbers.', 'IMS Sync', 5);
+  SpreadsheetApp.getActiveSpreadsheet().toast('Delay (days), PO Amount and Payment Terms columns are now plain numbers.', 'IMS Sync', 5);
 }
 
 /** Writes changed requests into the tracker tab (matched by Sr No). */
