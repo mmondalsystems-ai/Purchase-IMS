@@ -1319,6 +1319,20 @@ def imsReportAccess(user, asEmail=None):
     return current in cfg.REPORT_EMAILS
 
 
+LEAD_TIME_LINK_NAMES = ("moumita sasmal", "rishabh prajapati", "tulika saha")
+
+
+def imsLeadTimeAccess(user, asEmail=None):
+    """The 'Add Lead Time & Task Name' sidebar link is only for these three people (matched by the People sheet)."""
+    _, _, current, _ = _identity(user, asEmail)
+    with db.connection() as conn:
+        rows = conn.execute("select name, email from ims_people").fetchall()
+    for r in rows:
+        if (r["email"] or "").strip().lower() == current and (r["name"] or "").strip().lower() in LEAD_TIME_LINK_NAMES:
+            return True
+    return False
+
+
 _SHEET_DATE_RE = re.compile(r"^(\d{4,6})-(\d{2})-(\d{2})(?:[ T](\d{2}):(\d{2}):(\d{2}))?$")
 
 
@@ -1547,6 +1561,7 @@ API = {
     "imsApprovalCancelRequest": (imsApprovalCancelRequest, True),
     "imsApprovalCancelMany": (imsApprovalCancelMany, True),
     "imsReportAccess": (imsReportAccess, True),
+    "imsLeadTimeAccess": (imsLeadTimeAccess, True),
     "imsReportNonPlanned": (imsReportNonPlanned, True),
     "imsReportNonPlannedXlsx": (imsReportNonPlannedXlsx, True),
 }
