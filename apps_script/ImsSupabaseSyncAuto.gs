@@ -1,7 +1,7 @@
 /**
  * IMS -> SUPABASE AUTO SYNC FOR THREE MASTER TABS
  *
- * Watches "Vendor Master", "Material Master" and "Task Master". When the values on any of
+ * Watches "Vendor Master", "Material Master", "Task Master" and "Material Quantity Master". When the values on any of
  * them change (typed by hand OR produced by a formula), the new values are sent to Supabase
  * automatically, within about a minute.
  *
@@ -46,7 +46,7 @@ function ImsSupabaseSyncAuto_remove() {
 function ImsSupabaseSyncAuto_onEdit(e) {
   try {
     var name = e && e.range ? e.range.getSheet().getName() : '';
-    if (name === 'Vendor Master' || name === 'Material Master' || name === 'Task Master') {
+    if (name === 'Vendor Master' || name === 'Material Master' || name === 'Task Master' || name === 'Material Quantity Master') {
       ImsSupabaseSyncAuto_check();
     }
   } catch (err) {
@@ -64,7 +64,14 @@ function ImsSupabaseSyncAuto_check() {
       materials: ImsSupabaseSync_buildSingleColumn_('Material Master'),
       tasks: ImsSupabaseSync_buildTasks_()
     };
-    var json = JSON.stringify(payload);
+    // Material Quantity Master rows are watched too. The sheet's Remaining column is left out of the
+    // fingerprint on purpose: Remaining is derived by the database and written back by every pull,
+    // so including it would make every pull look like a change.
+    var qty = ImsSupabaseSync_buildQtyMaster_();
+    var qtyForHash = qty.map(function (r) {
+      var c = {}; Object.keys(r).forEach(function (k) { if (k !== 'remaining') c[k] = r[k]; }); return c;
+    });
+    var json = JSON.stringify(payload) + JSON.stringify(qtyForHash);
     var hash = Utilities.base64Encode(
       Utilities.computeDigest(Utilities.DigestAlgorithm.MD5, json, Utilities.Charset.UTF_8));
 
@@ -72,6 +79,9 @@ function ImsSupabaseSyncAuto_check() {
     if (props.getProperty(IMSAUTO_HASH_PROP) === hash) return; // nothing changed
 
     var res = ImsSupabaseSync_rpc_('ims_sync_masters', { p: payload, overwrite_remaining: false });
+    for (var i = 0; i < qty.length; i += IMSSUPABASESYNC_QTY_CHUNK) {
+      ImsSupabaseSync_rpc_('ims_sync_masters', { p: { qty_master: qty.slice(i, i + IMSSUPABASESYNC_QTY_CHUNK) }, overwrite_remaining: false });
+    }
     props.setProperty(IMSAUTO_HASH_PROP, hash);
     Logger.log('Masters changed - pushed to Supabase: ' + JSON.stringify(res));
   } finally {
