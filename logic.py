@@ -20,7 +20,7 @@ Differences from the Apps Script version (all deliberate fixes):
 import datetime as dt
 import logging
 import re
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal, ROUND_DOWN, InvalidOperation
 
 import config as cfg
 import db
@@ -95,6 +95,14 @@ def delay_days_between(actual: dt.datetime, planned: dt.datetime) -> float:
     Approved AFTER the planned time -> negative (1 hour late = -0.04); on time or early -> 0 or positive."""
     secs = (_as_tz(planned) - _as_tz(actual)).total_seconds()
     return round(secs / 86400.0, 2)
+
+
+def _qty_num(value):
+    """Quantity shown to the user: at most 3 decimals, rounded DOWN so the shown max is never above the real Remaining."""
+    if value is None:
+        return ""
+    d = Decimal(str(value)).quantize(Decimal("0.001"), rounding=ROUND_DOWN)
+    return _num(d.normalize() if d != d.to_integral_value() else d)
 
 
 def _num(value):
@@ -467,7 +475,7 @@ def imsApprovalGetQtyMasterForProject(project):
             "constructionType": r["construction_type"],
             "block": r["block"], "lot": r["lot"], "materialName": r["material_name"],
             "uom": (r["uom"] or "").strip() or fallback.get((r["material_name"] or "").strip().lower(), ""),
-            "totalQty": _num(r["total_qty"]), "remaining": _num(r["remaining"]),
+            "totalQty": _qty_num(r["total_qty"]), "remaining": _qty_num(r["remaining"]),
         }
         for r in rows
     ]
@@ -649,7 +657,7 @@ def imsApprovalSubmitRequest(user, payload):
             if qty_match:
                 conn.execute("select ims_qty_recompute(%s)", (project,))
                 after = conn.execute("select remaining from ims_qty_master where id = %s", (qty_match["id"],)).fetchone()
-                qty_synced, remaining_after = True, _num(after["remaining"] if after else new_remaining)
+                qty_synced, remaining_after = True, _qty_num(after["remaining"] if after else new_remaining)
 
         return {"success": True, "srNo": sr_no, "qtySynced": qty_synced, "remainingAfter": remaining_after}
     except UserError as err:
@@ -1295,7 +1303,7 @@ def imsApprovalCancelRequest(user, payload):
                 if match:
                     conn.execute("select ims_qty_recompute(%s)", (project,))
                     after = conn.execute("select remaining from ims_qty_master where id = %s", (match["id"],)).fetchone()
-                    qty_synced, remaining_after = True, _num(after["remaining"] if after else None)
+                    qty_synced, remaining_after = True, _qty_num(after["remaining"] if after else None)
 
         return {"success": True, "qtyRestored": qty_synced, "remainingAfter": remaining_after}
     except UserError as err:
