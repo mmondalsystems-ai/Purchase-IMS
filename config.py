@@ -15,7 +15,7 @@ APP_TZ = ZoneInfo(os.getenv("APP_TIMEZONE", "Asia/Kolkata"))
 
 PROJECTS = [
     "Orchard Amritaya", "Orchard Anantaa", "Newtown Rajarhat",
-    "Orchard Avaasa", "Titagarh", "HO",
+    "Orchard Avaasa", "Titagarh", "HO", "Newtown - HO",
 ]
 
 # Order matters: it is the workflow sequence.
