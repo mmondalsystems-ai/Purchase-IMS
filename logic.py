@@ -446,6 +446,7 @@ def imsApprovalGetQtyMasterForProject(project):
     if not project:
         return []
     with db.connection() as conn:
+        conn.execute("select ims_qty_recompute(%s)", (project,))  # Remaining is always Total - used by entries
         rows = conn.execute(
             "select construction_type, block, lot, material_name, uom, total_qty, remaining "
             "from ims_qty_master where project = %s order by id",
@@ -614,6 +615,7 @@ def imsApprovalSubmitRequest(user, payload):
             # Check the quantity BEFORE inserting, so a rejected request never uses up a Sr No.
             qty_match, new_remaining = None, None
             if is_planned:
+                conn.execute("select ims_qty_recompute(%s)", (project,))
                 qty_match = _find_qty_row(conn, project, payload["constructionType"], payload["block"],
                                           payload["lot"], payload["materialName"])
                 if qty_match:
@@ -645,8 +647,9 @@ def imsApprovalSubmitRequest(user, payload):
 
             qty_synced, remaining_after = False, None
             if qty_match:
-                conn.execute("update ims_qty_master set remaining = %s where id = %s", (new_remaining, qty_match["id"]))
-                qty_synced, remaining_after = True, _num(new_remaining)
+                conn.execute("select ims_qty_recompute(%s)", (project,))
+                after = conn.execute("select remaining from ims_qty_master where id = %s", (qty_match["id"],)).fetchone()
+                qty_synced, remaining_after = True, _num(after["remaining"] if after else new_remaining)
 
         return {"success": True, "srNo": sr_no, "qtySynced": qty_synced, "remainingAfter": remaining_after}
     except UserError as err:
@@ -1290,9 +1293,9 @@ def imsApprovalCancelRequest(user, payload):
             if req["planned"] == "Planned" and req["quantity"] and req["quantity"] > 0:
                 match = _find_qty_row(conn, project, req["construction_type"], req["block"], req["lot"], req["material_name"])
                 if match:
-                    new_remaining = (match["remaining"] or Decimal(0)) + req["quantity"]
-                    conn.execute("update ims_qty_master set remaining = %s where id = %s", (new_remaining, match["id"]))
-                    qty_synced, remaining_after = True, _num(new_remaining)
+                    conn.execute("select ims_qty_recompute(%s)", (project,))
+                    after = conn.execute("select remaining from ims_qty_master where id = %s", (match["id"],)).fetchone()
+                    qty_synced, remaining_after = True, _num(after["remaining"] if after else None)
 
         return {"success": True, "qtyRestored": qty_synced, "remainingAfter": remaining_after}
     except UserError as err:

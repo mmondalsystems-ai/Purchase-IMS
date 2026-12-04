@@ -172,6 +172,61 @@ alter table ims_request_stages  enable row level security;
 --                                 deducts from it. Pass overwrite_remaining = true
 --                                 to force the sheet value.
 -- ---------------------------------------------------------------------------
+-- Remaining = Total Qty (Fixed) - quantity already used by Planned, non-cancelled entries that match
+-- Project + Construction Type + Block + LOT + Material Name. Always derived, never hand-maintained,
+-- so adding/changing rows in the master sheets can no longer make it drift.
+-- For repeated rows of the same combination only the first one (lowest dup_no) is deducted from.
+create or replace function ims_qty_recompute(p_project text default null)
+returns integer
+language plpgsql
+as $$
+declare
+  n integer;
+begin
+  with used as (
+    select r.project,
+           lower(btrim(r.construction_type)) as ct,
+           lower(btrim(r.block))             as bl,
+           lower(btrim(r.lot))               as lo,
+           lower(btrim(r.material_name))     as mn,
+           sum(r.quantity)                   as qty
+      from ims_requests r
+     where r.planned = 'Planned' and not r.cancelled
+       and (p_project is null or r.project = p_project)
+     group by 1, 2, 3, 4, 5
+  ),
+  first_dup as (
+    select project, construction_type, block, lot, material_name, min(dup_no) as d
+      from ims_qty_master
+     where (p_project is null or project = p_project)
+     group by 1, 2, 3, 4, 5
+  ),
+  calc as (
+    select q.id,
+           case
+             when q.total_qty is null then null
+             when q.dup_no = f.d then q.total_qty - coalesce(u.qty, 0)
+             else q.total_qty
+           end as new_remaining
+      from ims_qty_master q
+      join first_dup f
+        on f.project = q.project and f.construction_type = q.construction_type and f.block = q.block
+       and f.lot = q.lot and f.material_name = q.material_name
+      left join used u
+        on u.project = q.project
+       and u.ct = lower(btrim(q.construction_type)) and u.bl = lower(btrim(q.block))
+       and u.lo = lower(btrim(q.lot))               and u.mn = lower(btrim(q.material_name))
+     where (p_project is null or q.project = p_project)
+  )
+  update ims_qty_master q
+     set remaining = c.new_remaining
+    from calc c
+   where q.id = c.id and q.remaining is distinct from c.new_remaining;
+  get diagnostics n = row_count;
+  return n;
+end;
+$$;
+
 create or replace function ims_sync_masters(p jsonb, overwrite_remaining boolean default false)
 returns jsonb
 language plpgsql
@@ -275,6 +330,9 @@ begin
                              else ims_qty_master.remaining end;
     get diagnostics n_qty = row_count;
   end if;
+
+  -- Remaining is always derived from the entries, whatever the sheet says.
+  perform ims_qty_recompute(null);
 
   return jsonb_build_object(
     'people', n_people, 'vendors', n_vendors, 'materials', n_materials, 'tasks', n_tasks,
