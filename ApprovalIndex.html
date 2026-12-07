@@ -2068,7 +2068,8 @@
           '<div class="pr-main"><div class="pr-title">' + escapeHtml(req.materialName) + '<span class="pr-proj">' + escapeHtml(req.project) + '</span></div>' +
             '<div class="pr-meta"><span>Requested on: <b>' + escapeHtml(req.entryTimestamp) + '</b></span>' +
               (req.estimatedDeliveryDate ? '<span class="sep">|</span><span>EDD: <b>' + escapeHtml(req.estimatedDeliveryDate) + '</b></span>' : '') +
-              '<span class="sep">|</span><span>Requested By: <b>' + escapeHtml(req.userEmail) + '</b></span></div></div>' +
+              '<span class="sep">|</span><span>Requested By: <b>' + escapeHtml(req.userEmail) + '</b></span></div>' +
+            (qtyTaskLine(req) ? '<div class="pr-meta" style="margin-top:2px;"><span>' + qtyTaskLine(req) + '</span></div>' : '') + '</div>' +
           '<span class="pr-status ' + statusCls + '">' + statusIco + escapeHtml(statusTxt) + '</span>' +
         '</div>' +
         '<div class="pr-body" id="body-' + req.srNo + '">' +
@@ -2363,6 +2364,14 @@
       '</div>';
     }
 
+    function qtyTaskLine(r) {
+      var bits = [];
+      var hasQty = r.quantity !== '' && r.quantity !== undefined && r.quantity !== null;
+      if (hasQty) bits.push('Qty: <b>' + escapeHtml(String(r.quantity)) + (r.uom ? ' ' + escapeHtml(r.uom) : '') + '</b>');
+      if (r.taskName) bits.push('Task: <b>' + escapeHtml(r.taskName) + '</b>');
+      return bits.join(' &nbsp;|&nbsp; ');
+    }
+
     function buildQueueCardHtml(item, s) {
       var doneLabel = s.statusValues.done;
       var stageLine = '<div class="queue-sub">Pending at: <b>' + escapeHtml(item.stageName || s.name) + '</b></div>';
@@ -2411,6 +2420,7 @@
             '<div class="qc-sub">Pending at: <b>' + escapeHtml(item.stageName || s.name) + '</b>' +
               (item.approver ? ' &nbsp;|&nbsp; Assigned to: <b>' + escapeHtml(item.approver) + '</b>' : '') + '</div>' +
             '<div class="qc-sub">Planned: ' + escapeHtml(item.planned || '—') + (poAmtText(item) ? ' &nbsp;|&nbsp; PO Amount: <b>' + escapeHtml(poAmtText(item)) + '</b>' : '') + (item.estimatedDeliveryDate ? ' &nbsp;|&nbsp; EDD: ' + escapeHtml(item.estimatedDeliveryDate) : '') + '</div>' +
+            (!item.isPoGroup && qtyTaskLine(item) ? '<div class="qc-sub">' + qtyTaskLine(item) + '</div>' : '') +
           '</div>' +
           '<div class="qc-right">' + rightHtml + '</div>' +
         '</div>' +
