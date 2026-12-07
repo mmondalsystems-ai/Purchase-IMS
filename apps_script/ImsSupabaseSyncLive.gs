@@ -440,6 +440,40 @@ function ImsSupabaseSync_pushRange_(sheet, r1, r2, c1, c2) {
   }
   if (!jobs.length) return;
 
+  // Big selections (for example "select all") must not use the pending queue: it lives in ONE script
+  // property (9 KB limit), so thousands of rows overflow it and the push stops with a limit error.
+  // The script lock is held for the whole push, so a pull cannot overwrite these rows meanwhile.
+  if (jobs.length > ImsSupabaseSync_ROW_MODE_MAX) {
+    var bulkLock = LockService.getScriptLock();
+    if (!bulkLock.tryLock(30000)) {
+      SpreadsheetApp.getActiveSpreadsheet().toast('Another sync is running. Try again in a minute.', 'IMS Sync', 6);
+      return;
+    }
+    var started = Date.now(), done = 0, failed = 0;
+    try {
+      for (var j = 0; j < jobs.length; j++) {
+        if (Date.now() - started > 270000) break; // Apps Script stops a run at 6 minutes
+        var job = jobs[j];
+        try {
+          var res = ImsSupabaseSync_rpc_('ims_push_row', { p_sr_no: job.sr, p_changes: job.changes });
+          ImsSupabaseSync_markResult_(sheet, info, job.row, job.sr, res);
+          done++;
+        } catch (err) {
+          failed++;
+          ImsSupabaseSync_log_('ERROR', 'Bulk push of Sr No ' + job.sr + ' failed: ' + err.message);
+        }
+      }
+    } finally {
+      bulkLock.releaseLock();
+    }
+    var left = jobs.length - done - failed;
+    var msg = 'Bulk push: ' + done + ' rows pushed' + (failed ? ', ' + failed + ' failed (see Sync Log)' : '') +
+      (left > 0 ? ', ' + left + ' rows NOT done yet (time limit). Select from row ' + jobs[done + failed].row + ' to the end and push again.' : '.');
+    ImsSupabaseSync_log_('INFO', msg);
+    SpreadsheetApp.getActiveSpreadsheet().toast(msg, 'IMS Sync', 15);
+    return;
+  }
+
   // Mark the rows as "edited locally" right away so a pull running at this moment skips them.
   jobs.forEach(function (job) { ImsSupabaseSync_addPending_(job.sr, job.changes); });
 
@@ -466,7 +500,11 @@ function ImsSupabaseSync_pushOne_(sheet, info, row, sr, changes) {
     return; // stays pending; ImsSupabaseSync_retryPending_ runs every minute
   }
   ImsSupabaseSync_removePending_(sr);
+  ImsSupabaseSync_markResult_(sheet, info, row, sr, res);
+}
 
+/** Clears notes on applied cells and puts the Supabase value back in rejected cells. */
+function ImsSupabaseSync_markResult_(sheet, info, row, sr, res) {
   var errors = (res && res.errors) || [];
   var applied = (res && res.applied) || [];
   var colByKey = {};
