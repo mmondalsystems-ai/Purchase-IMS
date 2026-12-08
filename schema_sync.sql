@@ -254,7 +254,9 @@ begin
                and block = v_req.block and lot = v_req.lot and material_name = v_req.material_name
              order by dup_no, id limit 1 for update;
             if found then
-              if coalesce(v_q.remaining, 0) - (v_new_qty - v_req.quantity) < 0 then
+              -- Lowering a quantity always frees stock, so only an increase is checked against Remaining.
+              if v_new_qty > v_req.quantity
+                 and coalesce(v_q.remaining, 0) - (v_new_qty - v_req.quantity) < 0 then
                 raise exception 'Quantity % is more than the Remaining % in Material Quantity Master.',
                   v_new_qty, coalesce(v_q.remaining, 0);
               end if;
