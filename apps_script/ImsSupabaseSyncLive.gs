@@ -450,17 +450,30 @@ function ImsSupabaseSync_pushRange_(sheet, r1, r2, c1, c2) {
       return;
     }
     var started = Date.now(), done = 0, failed = 0;
+    var CHUNK = 25; // rows per Supabase call (one HTTP request instead of 25)
     try {
-      for (var j = 0; j < jobs.length; j++) {
+      for (var j = 0; j < jobs.length; j += CHUNK) {
         if (Date.now() - started > 270000) break; // Apps Script stops a run at 6 minutes
-        var job = jobs[j];
+        var part = jobs.slice(j, j + CHUNK);
         try {
-          var res = ImsSupabaseSync_rpc_('ims_push_row', { p_sr_no: job.sr, p_changes: job.changes });
-          ImsSupabaseSync_markResult_(sheet, info, job.row, job.sr, res);
-          done++;
+          var out = ImsSupabaseSync_rpc_('ims_push_rows', {
+            p_rows: part.map(function (jb) { return { sr_no: jb.sr, changes: jb.changes }; })
+          }) || [];
+          var bySr = {};
+          out.forEach(function (o) { bySr[o.sr_no] = o.result; });
+          part.forEach(function (jb) {
+            if (bySr[jb.sr]) { ImsSupabaseSync_markResult_(sheet, info, jb.row, jb.sr, bySr[jb.sr]); done++; }
+            else { failed++; }
+          });
         } catch (err) {
-          failed++;
-          ImsSupabaseSync_log_('ERROR', 'Bulk push of Sr No ' + job.sr + ' failed: ' + err.message);
+          failed += part.length;
+          ImsSupabaseSync_log_('ERROR', 'Bulk push of rows ' + part[0].row + '-' + part[part.length - 1].row +
+            ' failed: ' + err.message);
+          if (/Could not find the function|PGRST202/i.test(String(err.message))) {
+            SpreadsheetApp.getActiveSpreadsheet().toast(
+              'Run migration_push_rows_bulk.sql in Supabase first (ims_push_rows is missing).', 'IMS Sync', 15);
+            break;
+          }
         }
       }
     } finally {
