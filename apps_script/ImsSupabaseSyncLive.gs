@@ -134,6 +134,7 @@ function ImsSupabaseSync_onOpen() {
     .addItem('Pull latest from Supabase now', 'ImsSupabaseSync_pullNow')
     .addItem('Pull ALL rows (full refresh)', 'ImsSupabaseSync_pullAllNow')
     .addItem('Push selected rows to Supabase', 'ImsSupabaseSync_pushSelectedRows')
+    .addItem('Push ALL rows to Supabase (auto-continues)', 'ImsSupabaseSync_pushAllRows')
     .addSeparator()
     .addItem('Push masters to Supabase', 'ImsSupabaseSync_pushMastersNow')
     .addItem('Push masters (overwrite Remaining)', 'ImsSupabaseSync_pushMastersOverwriteRemaining')
@@ -169,6 +170,8 @@ function ImsSupabaseSync_pullTrigger() {
 }
 
 function ImsSupabaseSync_runPull_(forceFull) {
+  // While a bulk push is in progress, do not pull: a pull could overwrite sheet rows that are not pushed yet.
+  if (PropertiesService.getScriptProperties().getProperty('IMS_SYNC_BULK_PUSH')) return;
   var lock = LockService.getScriptLock();
   if (!lock.tryLock(20000)) return; // another run (pull or push) is busy; the next minute catches up
   try {
@@ -425,6 +428,13 @@ function ImsSupabaseSync_pushRange_(sheet, r1, r2, c1, c2) {
   var pushCols = info.entries.filter(function (en) { return en.push && en.key !== 'sr_no' && en.col >= c1 && en.col <= c2; });
   if (!pushCols.length) return;
 
+  // Big selections (for example "select all") use the resumable bulk push below. They must not use
+  // the pending queue: it lives in ONE script property (9 KB limit) and would overflow.
+  if (r2 - r1 + 1 > ImsSupabaseSync_ROW_MODE_MAX) {
+    ImsSupabaseSync_startBulkPush_(r1, r2, c1, c2);
+    return;
+  }
+
   var tz = SpreadsheetApp.getActiveSpreadsheet().getSpreadsheetTimeZone();
   var n = r2 - r1 + 1;
   var srVals = sheet.getRange(r1, info.srCol, n, 1).getValues();
@@ -440,53 +450,6 @@ function ImsSupabaseSync_pushRange_(sheet, r1, r2, c1, c2) {
   }
   if (!jobs.length) return;
 
-  // Big selections (for example "select all") must not use the pending queue: it lives in ONE script
-  // property (9 KB limit), so thousands of rows overflow it and the push stops with a limit error.
-  // The script lock is held for the whole push, so a pull cannot overwrite these rows meanwhile.
-  if (jobs.length > ImsSupabaseSync_ROW_MODE_MAX) {
-    var bulkLock = LockService.getScriptLock();
-    if (!bulkLock.tryLock(30000)) {
-      SpreadsheetApp.getActiveSpreadsheet().toast('Another sync is running. Try again in a minute.', 'IMS Sync', 6);
-      return;
-    }
-    var started = Date.now(), done = 0, failed = 0;
-    var CHUNK = 25; // rows per Supabase call (one HTTP request instead of 25)
-    try {
-      for (var j = 0; j < jobs.length; j += CHUNK) {
-        if (Date.now() - started > 270000) break; // Apps Script stops a run at 6 minutes
-        var part = jobs.slice(j, j + CHUNK);
-        try {
-          var out = ImsSupabaseSync_rpc_('ims_push_rows', {
-            p_rows: part.map(function (jb) { return { sr_no: jb.sr, changes: jb.changes }; })
-          }) || [];
-          var bySr = {};
-          out.forEach(function (o) { bySr[o.sr_no] = o.result; });
-          part.forEach(function (jb) {
-            if (bySr[jb.sr]) { ImsSupabaseSync_markResult_(sheet, info, jb.row, jb.sr, bySr[jb.sr]); done++; }
-            else { failed++; }
-          });
-        } catch (err) {
-          failed += part.length;
-          ImsSupabaseSync_log_('ERROR', 'Bulk push of rows ' + part[0].row + '-' + part[part.length - 1].row +
-            ' failed: ' + err.message);
-          if (/Could not find the function|PGRST202/i.test(String(err.message))) {
-            SpreadsheetApp.getActiveSpreadsheet().toast(
-              'Run migration_push_rows_bulk.sql in Supabase first (ims_push_rows is missing).', 'IMS Sync', 15);
-            break;
-          }
-        }
-      }
-    } finally {
-      bulkLock.releaseLock();
-    }
-    var left = jobs.length - done - failed;
-    var msg = 'Bulk push: ' + done + ' rows pushed' + (failed ? ', ' + failed + ' failed (see Sync Log)' : '') +
-      (left > 0 ? ', ' + left + ' rows NOT done yet (time limit). Select from row ' + jobs[done + failed].row + ' to the end and push again.' : '.');
-    ImsSupabaseSync_log_('INFO', msg);
-    SpreadsheetApp.getActiveSpreadsheet().toast(msg, 'IMS Sync', 15);
-    return;
-  }
-
   // Mark the rows as "edited locally" right away so a pull running at this moment skips them.
   jobs.forEach(function (job) { ImsSupabaseSync_addPending_(job.sr, job.changes); });
 
@@ -500,6 +463,145 @@ function ImsSupabaseSync_pushRange_(sheet, r1, r2, c1, c2) {
   } finally {
     if (locked) lock.releaseLock();
   }
+}
+
+
+// ---------------------------------------------------------------------------
+// Resumable bulk push ("Push ALL rows" and big selections)
+// ---------------------------------------------------------------------------
+// Pushes any number of rows without interruption. One run works for about 4 minutes (the Apps Script
+// limit is 6). If rows are left, a 1-minute trigger continues automatically from where it stopped
+// and removes itself when everything is pushed. Progress is written to the Sync Log tab.
+
+var ImsSupabaseSync_BULK_PROP = 'IMS_SYNC_BULK_PUSH';
+var ImsSupabaseSync_BULK_BUDGET_MS = 240000;
+var ImsSupabaseSync_BULK_CHUNK = 25;   // rows per Supabase call
+var ImsSupabaseSync_BULK_SLICE = 200;  // rows read from the sheet at a time
+
+/** Menu: pushes every data row of the tracker tab. */
+function ImsSupabaseSync_pushAllRows() {
+  var sheet = ImsSupabaseSync_trackerSheet_(false);
+  if (!sheet) { SpreadsheetApp.getUi().alert('Tracker tab was not found.'); return; }
+  var last = sheet.getLastRow();
+  if (last < 2) return;
+  ImsSupabaseSync_startBulkPush_(2, last, 1, Math.max(sheet.getLastColumn(), 1));
+}
+
+function ImsSupabaseSync_startBulkPush_(r1, r2, c1, c2) {
+  var props = PropertiesService.getScriptProperties();
+  props.setProperty(ImsSupabaseSync_BULK_PROP, JSON.stringify({
+    r1: r1, r2: r2, c1: c1, c2: c2, next: r1, done: 0, failed: 0, startedAt: Date.now()
+  }));
+  ImsSupabaseSync_log_('INFO', 'Bulk push started: rows ' + r1 + '-' + r2 + '.');
+  SpreadsheetApp.getActiveSpreadsheet().toast(
+    'Bulk push started for ' + (r2 - r1 + 1) + ' rows. It continues by itself until done; see the Sync Log tab.', 'IMS Sync', 10);
+  ImsSupabaseSync_bulkContinue_();
+}
+
+/** Time trigger target: continues a bulk push that did not finish in one run. */
+function ImsSupabaseSync_bulkContinue() {
+  ImsSupabaseSync_bulkContinue_();
+}
+
+function ImsSupabaseSync_bulkRemoveTriggers_() {
+  ScriptApp.getProjectTriggers().forEach(function (t) {
+    if (t.getHandlerFunction() === 'ImsSupabaseSync_bulkContinue') ScriptApp.deleteTrigger(t);
+  });
+}
+
+function ImsSupabaseSync_bulkContinue_() {
+  var props = PropertiesService.getScriptProperties();
+  var raw = props.getProperty(ImsSupabaseSync_BULK_PROP);
+  if (!raw) { ImsSupabaseSync_bulkRemoveTriggers_(); return; }
+  var st;
+  try { st = JSON.parse(raw); } catch (err) { props.deleteProperty(ImsSupabaseSync_BULK_PROP); ImsSupabaseSync_bulkRemoveTriggers_(); return; }
+
+  var lock = LockService.getScriptLock();
+  if (!lock.tryLock(25000)) { ImsSupabaseSync_bulkEnsureTrigger_(); return; } // another sync is busy; try again next minute
+
+  var finished = false;
+  try {
+    var sheet = ImsSupabaseSync_trackerSheet_(false);
+    var info = sheet ? ImsSupabaseSync_readMap_(sheet) : null;
+    if (!sheet || !info || !info.srCol) throw new Error('Tracker tab or SYNC_MAP was not found.');
+    var pushCols = info.entries.filter(function (en) {
+      return en.push && en.key !== 'sr_no' && en.col >= st.c1 && en.col <= st.c2;
+    });
+    var tz = SpreadsheetApp.getActiveSpreadsheet().getSpreadsheetTimeZone();
+    var started = Date.now();
+    var missingFn = false;
+
+    while (st.next <= st.r2 && Date.now() - started < ImsSupabaseSync_BULK_BUDGET_MS && !missingFn) {
+      var sliceEnd = Math.min(st.next + ImsSupabaseSync_BULK_SLICE - 1, st.r2);
+      var n = sliceEnd - st.next + 1;
+      var srVals = sheet.getRange(st.next, info.srCol, n, 1).getValues();
+      var block = sheet.getRange(st.next, st.c1, n, st.c2 - st.c1 + 1).getValues();
+      var jobs = [];
+      for (var i = 0; i < n; i++) {
+        var sr = Number(srVals[i][0]);
+        if (!sr) continue;
+        var changes = {};
+        pushCols.forEach(function (en) { changes[en.key] = ImsSupabaseSync_fromCell_(block[i][en.col - st.c1], en.key, tz); });
+        jobs.push({ sr: sr, row: st.next + i, changes: changes });
+      }
+      // One call clears all old "not saved" notes of the slice (instead of one call per cell).
+      sheet.getRange(st.next, st.c1, n, st.c2 - st.c1 + 1).clearNote();
+
+      for (var j = 0; j < jobs.length; j += ImsSupabaseSync_BULK_CHUNK) {
+        var part = jobs.slice(j, j + ImsSupabaseSync_BULK_CHUNK);
+        try {
+          var out = ImsSupabaseSync_rpc_('ims_push_rows', {
+            p_rows: part.map(function (jb) { return { sr_no: jb.sr, changes: jb.changes }; })
+          }) || [];
+          var bySr = {};
+          out.forEach(function (o) { bySr[o.sr_no] = o.result; });
+          part.forEach(function (jb) {
+            if (bySr[jb.sr]) {
+              ImsSupabaseSync_markResult_(sheet, info, jb.row, jb.sr, bySr[jb.sr], true);
+              st.done++;
+            } else { st.failed++; }
+          });
+        } catch (err) {
+          st.failed += part.length;
+          ImsSupabaseSync_log_('ERROR', 'Bulk push of rows ' + part[0].row + '-' + part[part.length - 1].row +
+            ' failed: ' + err.message);
+          if (/Could not find the function|PGRST202/i.test(String(err.message))) { missingFn = true; break; }
+        }
+      }
+      st.next = sliceEnd + 1;
+      props.setProperty(ImsSupabaseSync_BULK_PROP, JSON.stringify(st)); // progress is saved after every slice
+    }
+
+    if (missingFn) {
+      ImsSupabaseSync_log_('ERROR', 'Run migration_push_rows_bulk.sql in Supabase first (ims_push_rows is missing). Bulk push stopped.');
+      finished = true;
+    } else if (st.next > st.r2) {
+      ImsSupabaseSync_log_('INFO', 'Bulk push finished: ' + st.done + ' rows pushed' +
+        (st.failed ? ', ' + st.failed + ' failed (see the lines above)' : '') + '.');
+      finished = true;
+    } else {
+      ImsSupabaseSync_log_('INFO', 'Bulk push progress: ' + st.done + ' rows pushed so far, continuing from row ' + st.next + ' of ' + st.r2 + '.');
+    }
+  } catch (err) {
+    ImsSupabaseSync_log_('ERROR', 'Bulk push run failed, will retry: ' + err.message);
+  } finally {
+    lock.releaseLock();
+  }
+
+  if (finished) {
+    props.deleteProperty(ImsSupabaseSync_BULK_PROP);
+    ImsSupabaseSync_bulkRemoveTriggers_();
+    try { SpreadsheetApp.getActiveSpreadsheet().toast('Bulk push finished. See the Sync Log tab.', 'IMS Sync', 10); } catch (ignore) {}
+  } else {
+    ImsSupabaseSync_bulkEnsureTrigger_();
+  }
+}
+
+function ImsSupabaseSync_bulkEnsureTrigger_() {
+  var exists = ScriptApp.getProjectTriggers().some(function (t) {
+    return t.getHandlerFunction() === 'ImsSupabaseSync_bulkContinue';
+  });
+  if (!exists) ScriptApp.newTrigger('ImsSupabaseSync_bulkContinue').timeBased().everyMinutes(1).create();
 }
 
 /** Pushes one row. Network problems keep the change in the pending queue. */
@@ -517,15 +619,17 @@ function ImsSupabaseSync_pushOne_(sheet, info, row, sr, changes) {
 }
 
 /** Clears notes on applied cells and puts the Supabase value back in rejected cells. */
-function ImsSupabaseSync_markResult_(sheet, info, row, sr, res) {
+function ImsSupabaseSync_markResult_(sheet, info, row, sr, res, skipNoteClear) {
   var errors = (res && res.errors) || [];
   var applied = (res && res.applied) || [];
   var colByKey = {};
   info.entries.forEach(function (en) { colByKey[en.key] = en.col; });
 
-  applied.forEach(function (key) {
-    if (colByKey[key]) sheet.getRange(row, colByKey[key]).setNote('');
-  });
+  if (!skipNoteClear) {
+    applied.forEach(function (key) {
+      if (colByKey[key]) sheet.getRange(row, colByKey[key]).setNote('');
+    });
+  }
   if (errors.length) {
     // Put the Supabase value back in the rejected cells and explain why.
     var flat = null;
