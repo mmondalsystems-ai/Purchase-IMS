@@ -476,7 +476,7 @@ function ImsSupabaseSync_pushRange_(sheet, r1, r2, c1, c2) {
 var ImsSupabaseSync_BULK_PROP = 'IMS_SYNC_BULK_PUSH';
 var ImsSupabaseSync_BULK_BUDGET_MS = 240000;
 var ImsSupabaseSync_BULK_CHUNK = 25;   // rows per Supabase call
-var ImsSupabaseSync_BULK_SLICE = 200;  // rows read from the sheet at a time
+var ImsSupabaseSync_BULK_SLICE = 25;   // rows read, pushed and saved as progress at a time
 
 /** Menu: pushes every data row of the tracker tab. */
 function ImsSupabaseSync_pushAllRows() {
