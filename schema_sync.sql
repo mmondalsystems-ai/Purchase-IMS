@@ -313,6 +313,14 @@ begin
         end loop;
       end if;
 
+      if not v_matched
+         and (val is null or val = '')
+         and k ~ '^[A-Za-z0-9]+_(status|approver|approved_by|planned_at|actual_at|delay_days)$' then
+        -- A blank cell of a stage this request does not have (for example Advance Posting on a
+        -- request without advance payment). There is nothing to save, so it is not an error.
+        continue;
+      end if;
+
       if not v_matched then
         raise exception 'Unknown column key "%".', k;
       end if;
