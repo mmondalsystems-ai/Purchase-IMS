@@ -1015,7 +1015,7 @@
             </div>
             <div class="field filter-search">
               <label>Search</label>
-              <input type="text" id="reqSearchInput" placeholder="Search by material name, PO No or Sr No..." oninput="renderRequests()">
+              <input type="text" id="reqSearchInput" placeholder="Search by material, vendor name, PO No or Sr No..." oninput="renderRequests()">
             </div>
           </div>
           <div id="reqList"><div class="spinner"></div></div>
@@ -1031,7 +1031,7 @@
             </div>
             <div class="field filter-search">
               <label>Search</label>
-              <input type="text" class="queueSearchInput" placeholder="Search by material name, PO No or Sr No..." oninput="setQueueSearch(this.value)">
+              <input type="text" class="queueSearchInput" placeholder="Search by material, vendor name, PO No or Sr No..." oninput="setQueueSearch(this.value)">
             </div>
           </div>
           <div id="queueList"><div class="spinner"></div></div>
@@ -1050,7 +1050,7 @@
             </div>
             <div class="field filter-search">
               <label>Search</label>
-              <input type="text" class="queueSearchInput" placeholder="Search by material name, PO No or Sr No..." oninput="setQueueSearch(this.value)">
+              <input type="text" class="queueSearchInput" placeholder="Search by material, vendor name, PO No or Sr No..." oninput="setQueueSearch(this.value)">
             </div>
           </div>
           <div id="stageDetailList"></div>
@@ -1085,7 +1085,7 @@
             </div>
             <div class="field filter-search">
               <label>Search</label>
-              <input type="text" id="cancelSearchInput" placeholder="Search by material name, PO No or Sr No..." oninput="renderCancelList()">
+              <input type="text" id="cancelSearchInput" placeholder="Search by material, vendor name, PO No or Sr No..." oninput="renderCancelList()">
             </div>
           </div>
           <div class="bulk-toolbar">
@@ -2015,8 +2015,9 @@
       var rq = ((document.getElementById('reqSearchInput') || {}).value || '').trim().toLowerCase();
       if (rq) reqs = reqs.filter(function(r) {
         var po = (r.stages && r.stages.poEntry && r.stages.poEntry.poNo) || '';
+        var vn = (r.stages && r.stages.poEntry && r.stages.poEntry.vendorName) || '';
         return (r.materialName || '').toLowerCase().indexOf(rq) !== -1 || String(po).toLowerCase().indexOf(rq) !== -1 ||
-               String(r.srNo) === rq;
+               String(vn).toLowerCase().indexOf(rq) !== -1 || String(r.srNo) === rq;
       });
       var banner = '';
       if (purchaseRequestFocusSrNos !== null) {
@@ -2153,8 +2154,10 @@
         g = g.filter(function(item) {
           var po = item.poNo;
           if (!po) { var full = requestBySrNo(item.srNo); po = full && full.stages && full.stages.poEntry ? full.stages.poEntry.poNo : ''; }
+          var vn = item.vendorName;
+          if (!vn) { var fr = requestBySrNo(item.srNo); vn = fr && fr.stages && fr.stages.poEntry ? fr.stages.poEntry.vendorName : ''; }
           return (item.materialName || '').toLowerCase().indexOf(q) !== -1 || String(po || '').toLowerCase().indexOf(q) !== -1 ||
-                 String(item.srNo) === q;
+                 String(vn || '').toLowerCase().indexOf(q) !== -1 || String(item.srNo) === q;
         });
       }
       return collapsePoLines(stageKey, g);
@@ -2803,8 +2806,9 @@
       var q = ((document.getElementById('cancelSearchInput') || {}).value || '').replace(/#/g, '').trim().toLowerCase();
       if (q) reqs = reqs.filter(function(r) {
         var po = (r.stages && r.stages.poEntry && r.stages.poEntry.poNo) || '';
+        var vn = (r.stages && r.stages.poEntry && r.stages.poEntry.vendorName) || '';
         return (r.materialName || '').toLowerCase().indexOf(q) !== -1 || String(po).toLowerCase().indexOf(q) !== -1 ||
-               String(r.srNo) === q;
+               String(vn).toLowerCase().indexOf(q) !== -1 || String(r.srNo) === q;
       });
       return reqs;
     }
