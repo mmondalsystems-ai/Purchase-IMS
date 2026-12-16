@@ -135,6 +135,8 @@ function ImsSupabaseSync_onOpen() {
     .addItem('Pull ALL rows (full refresh)', 'ImsSupabaseSync_pullAllNow')
     .addItem('Push selected rows to Supabase', 'ImsSupabaseSync_pushSelectedRows')
     .addItem('Push ALL rows to Supabase (auto-continues)', 'ImsSupabaseSync_pushAllRows')
+    .addItem('Push ALL rows (force, including unchanged)', 'ImsSupabaseSync_pushAllRowsForce')
+    .addItem('Mark current sheet as already pushed (no push)', 'ImsSupabaseSync_markAllAsPushed')
     .addSeparator()
     .addItem('Push masters to Supabase', 'ImsSupabaseSync_pushMastersNow')
     .addItem('Push masters (overwrite Remaining)', 'ImsSupabaseSync_pushMastersOverwriteRemaining')
@@ -477,20 +479,100 @@ var ImsSupabaseSync_BULK_PROP = 'IMS_SYNC_BULK_PUSH';
 var ImsSupabaseSync_BULK_BUDGET_MS = 240000;
 var ImsSupabaseSync_BULK_CHUNK = 25;   // rows per Supabase call
 var ImsSupabaseSync_BULK_SLICE = 25;   // rows read, pushed and saved as progress at a time
+var ImsSupabaseSync_BULK_GAP_MS = 2000; // pause after each pushed slice so the database disk is not overloaded
+var ImsSupabaseSync_HASH_PREFIX = 'IMS_SYNC_HASH_';
+var ImsSupabaseSync_HASH_BUCKET = 200; // rows per script property (each property is limited to 9 KB)
 
-/** Menu: pushes every data row of the tracker tab. */
+/** Menu: pushes every data row of the tracker tab, skipping rows that did not change since the last push. */
 function ImsSupabaseSync_pushAllRows() {
   var sheet = ImsSupabaseSync_trackerSheet_(false);
   if (!sheet) { SpreadsheetApp.getUi().alert('Tracker tab was not found.'); return; }
   var last = sheet.getLastRow();
   if (last < 2) return;
-  ImsSupabaseSync_startBulkPush_(2, last, 1, Math.max(sheet.getLastColumn(), 1));
+  ImsSupabaseSync_startBulkPush_(2, last, 1, Math.max(sheet.getLastColumn(), 1), true);
 }
 
-function ImsSupabaseSync_startBulkPush_(r1, r2, c1, c2) {
+/** Menu: pushes every data row, even rows that did not change. */
+function ImsSupabaseSync_pushAllRowsForce() {
+  var sheet = ImsSupabaseSync_trackerSheet_(false);
+  if (!sheet) { SpreadsheetApp.getUi().alert('Tracker tab was not found.'); return; }
+  var last = sheet.getLastRow();
+  if (last < 2) return;
+  ImsSupabaseSync_startBulkPush_(2, last, 1, Math.max(sheet.getLastColumn(), 1), false);
+}
+
+// --- "unchanged row" memory -------------------------------------------------
+// After a row is pushed successfully, a short fingerprint of its pushed cells is stored.
+// The next "Push ALL rows" skips rows whose fingerprint is still the same.
+
+function ImsSupabaseSync_rowHash_(changes) {
+  var d = Utilities.computeDigest(Utilities.DigestAlgorithm.MD5, JSON.stringify(changes), Utilities.Charset.UTF_8);
+  return d.map(function (b) { return ('0' + (b & 0xff).toString(16)).slice(-2); }).join('').slice(0, 10);
+}
+
+function ImsSupabaseSync_loadHashes_() {
+  var all = PropertiesService.getScriptProperties().getProperties();
+  var out = {};
+  Object.keys(all).forEach(function (k) {
+    if (k.indexOf(ImsSupabaseSync_HASH_PREFIX) !== 0) return;
+    try { out[k.substring(ImsSupabaseSync_HASH_PREFIX.length)] = JSON.parse(all[k]); } catch (ignore) {}
+  });
+  return out;
+}
+
+function ImsSupabaseSync_getHash_(hashes, sr) {
+  var b = hashes[Math.floor(sr / ImsSupabaseSync_HASH_BUCKET)];
+  return b ? b[sr] : undefined;
+}
+
+function ImsSupabaseSync_setHash_(hashes, dirty, sr, h) {
+  var bk = Math.floor(sr / ImsSupabaseSync_HASH_BUCKET);
+  if (!hashes[bk]) hashes[bk] = {};
+  hashes[bk][sr] = h;
+  dirty[bk] = true;
+}
+
+function ImsSupabaseSync_saveHashes_(hashes, dirty) {
+  var props = PropertiesService.getScriptProperties();
+  Object.keys(dirty).forEach(function (bk) {
+    props.setProperty(ImsSupabaseSync_HASH_PREFIX + bk, JSON.stringify(hashes[bk]));
+  });
+}
+
+/** Menu: remembers the current sheet values as "already pushed", without pushing anything. */
+function ImsSupabaseSync_markAllAsPushed() {
+  var ui = SpreadsheetApp.getUi();
+  var sheet = ImsSupabaseSync_trackerSheet_(false);
+  var info = sheet ? ImsSupabaseSync_readMap_(sheet) : null;
+  if (!sheet || !info || !info.srCol) { ui.alert('Tracker tab or SYNC_MAP was not found.'); return; }
+  if (ui.alert('Mark all current rows as already pushed?',
+      'Nothing is sent to Supabase. Use this only when the sheet and Supabase already match ' +
+      '(for example right after a full push). The next "Push ALL rows" will then send only rows you change.',
+      ui.ButtonSet.YES_NO) !== ui.Button.YES) return;
+  var last = sheet.getLastRow();
+  if (last < 2) return;
+  var pushCols = info.entries.filter(function (en) { return en.push && en.key !== 'sr_no'; });
+  var tz = SpreadsheetApp.getActiveSpreadsheet().getSpreadsheetTimeZone();
+  var lastCol = Math.max(sheet.getLastColumn(), 1);
+  var block = sheet.getRange(2, 1, last - 1, lastCol).getValues();
+  var hashes = ImsSupabaseSync_loadHashes_(), dirty = {}, count = 0;
+  block.forEach(function (rowVals) {
+    var sr = Number(rowVals[info.srCol - 1]);
+    if (!sr) return;
+    var changes = {};
+    pushCols.forEach(function (en) { changes[en.key] = ImsSupabaseSync_fromCell_(rowVals[en.col - 1], en.key, tz); });
+    ImsSupabaseSync_setHash_(hashes, dirty, sr, ImsSupabaseSync_rowHash_(changes));
+    count++;
+  });
+  ImsSupabaseSync_saveHashes_(hashes, dirty);
+  ImsSupabaseSync_log_('INFO', 'Marked ' + count + ' rows as already pushed (nothing was sent).');
+  SpreadsheetApp.getActiveSpreadsheet().toast('Marked ' + count + ' rows as already pushed.', 'IMS Sync', 8);
+}
+
+function ImsSupabaseSync_startBulkPush_(r1, r2, c1, c2, skipUnchanged) {
   var props = PropertiesService.getScriptProperties();
   props.setProperty(ImsSupabaseSync_BULK_PROP, JSON.stringify({
-    r1: r1, r2: r2, c1: c1, c2: c2, next: r1, done: 0, failed: 0, startedAt: Date.now()
+    r1: r1, r2: r2, c1: c1, c2: c2, next: r1, done: 0, failed: 0, skipped: 0, skip: !!skipUnchanged, startedAt: Date.now()
   }));
   ImsSupabaseSync_log_('INFO', 'Bulk push started: rows ' + r1 + '-' + r2 + '.');
   SpreadsheetApp.getActiveSpreadsheet().toast(
@@ -530,6 +612,7 @@ function ImsSupabaseSync_bulkContinue_() {
     var tz = SpreadsheetApp.getActiveSpreadsheet().getSpreadsheetTimeZone();
     var started = Date.now();
     var missingFn = false;
+    var hashes = ImsSupabaseSync_loadHashes_();
 
     while (st.next <= st.r2 && Date.now() - started < ImsSupabaseSync_BULK_BUDGET_MS && !missingFn) {
       var sliceEnd = Math.min(st.next + ImsSupabaseSync_BULK_SLICE - 1, st.r2);
@@ -542,10 +625,13 @@ function ImsSupabaseSync_bulkContinue_() {
         if (!sr) continue;
         var changes = {};
         pushCols.forEach(function (en) { changes[en.key] = ImsSupabaseSync_fromCell_(block[i][en.col - st.c1], en.key, tz); });
-        jobs.push({ sr: sr, row: st.next + i, changes: changes });
+        var h = ImsSupabaseSync_rowHash_(changes);
+        if (st.skip && ImsSupabaseSync_getHash_(hashes, sr) === h) { st.skipped = (st.skipped || 0) + 1; continue; }
+        jobs.push({ sr: sr, row: st.next + i, changes: changes, hash: h });
       }
       // One call clears all old "not saved" notes of the slice (instead of one call per cell).
-      sheet.getRange(st.next, st.c1, n, st.c2 - st.c1 + 1).clearNote();
+      if (jobs.length) sheet.getRange(st.next, st.c1, n, st.c2 - st.c1 + 1).clearNote();
+      var dirty = {};
 
       for (var j = 0; j < jobs.length; j += ImsSupabaseSync_BULK_CHUNK) {
         var part = jobs.slice(j, j + ImsSupabaseSync_BULK_CHUNK);
@@ -559,6 +645,7 @@ function ImsSupabaseSync_bulkContinue_() {
             if (bySr[jb.sr]) {
               ImsSupabaseSync_markResult_(sheet, info, jb.row, jb.sr, bySr[jb.sr], true);
               st.done++;
+              if (!(bySr[jb.sr].errors && bySr[jb.sr].errors.length)) ImsSupabaseSync_setHash_(hashes, dirty, jb.sr, jb.hash);
             } else { st.failed++; }
           });
         } catch (err) {
@@ -569,7 +656,9 @@ function ImsSupabaseSync_bulkContinue_() {
         }
       }
       st.next = sliceEnd + 1;
+      ImsSupabaseSync_saveHashes_(hashes, dirty);
       props.setProperty(ImsSupabaseSync_BULK_PROP, JSON.stringify(st)); // progress is saved after every slice
+      if (jobs.length && st.next <= st.r2) Utilities.sleep(ImsSupabaseSync_BULK_GAP_MS);
     }
 
     if (missingFn) {
@@ -577,10 +666,11 @@ function ImsSupabaseSync_bulkContinue_() {
       finished = true;
     } else if (st.next > st.r2) {
       ImsSupabaseSync_log_('INFO', 'Bulk push finished: ' + st.done + ' rows pushed' +
+        (st.skipped ? ', ' + st.skipped + ' unchanged rows skipped' : '') +
         (st.failed ? ', ' + st.failed + ' failed (see the lines above)' : '') + '.');
       finished = true;
     } else {
-      ImsSupabaseSync_log_('INFO', 'Bulk push progress: ' + st.done + ' rows pushed so far, continuing from row ' + st.next + ' of ' + st.r2 + '.');
+      ImsSupabaseSync_log_('INFO', 'Bulk push progress: ' + st.done + ' rows pushed' + (st.skipped ? ', ' + st.skipped + ' skipped' : '') + ' so far, continuing from row ' + st.next + ' of ' + st.r2 + '.');
     }
   } catch (err) {
     ImsSupabaseSync_log_('ERROR', 'Bulk push run failed, will retry: ' + err.message);
