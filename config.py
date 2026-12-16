@@ -14,7 +14,7 @@ BASE_DIR = Path(__file__).resolve().parent
 APP_TZ = ZoneInfo(os.getenv("APP_TIMEZONE", "Asia/Kolkata"))
 
 PROJECTS = [
-    "Orchard Amritaya", "Orchard Anantaa", "Newtown Rajarhat",
+    "Orchard Amritaya", "Orchard Anandaa", "Newtown Rajarhat",
     "Orchard Avaasa", "Titagarh", "HO", "Newtown - HO",
 ]
 

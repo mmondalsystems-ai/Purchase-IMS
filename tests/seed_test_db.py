@@ -19,7 +19,7 @@ SEED = {
     "approval": {"HO": "Tulika Saha", "*": "Bikash Haldar"},
     "approval2": {"HO": "Rishabh Prajapati", "*": "Somnath Mondal"},
     "wbs": {"Orchard Avaasa": "Sourav Mondal", "*": "Atanu Jana"},
-    "indent": {"Orchard Amritaya": "Pradip Acharya", "Orchard Anantaa": "Ashish Halder", "Newtown Rajarhat": "Bappaditya Ghosh",
+    "indent": {"Orchard Amritaya": "Pradip Acharya", "Orchard Anandaa": "Ashish Halder", "Newtown Rajarhat": "Bappaditya Ghosh",
                "Orchard Avaasa": "Subhodip Neogi", "Titagarh": "Pritam Hazra", "HO": "Pradip Acharya"},
     "poRate": {"*": "Rishabh Prajapati"},
     "poEntry": {"Orchard Amritaya": "Moumita Sasmal", "Orchard Avaasa": "Moumita Sasmal", "Titagarh": "Moumita Sasmal", "*": "Tulika Saha"},
