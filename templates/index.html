@@ -1460,6 +1460,7 @@
         .withSuccessHandler(function(projects) {
           requestableProjects = projects || [];
           renderProjectChips(requestableProjects);
+          prefetchQtyMasters(requestableProjects);
           var noPermMsg = document.getElementById('newEntryNoPermMsg');
           var card = document.querySelector('#page-newEntry .card');
           var navItem = document.querySelector('.nav-item[data-page="newEntry"]');
@@ -1478,6 +1479,21 @@
 
     var entryMode = null; // 'planned' | 'manual' — which field group is active in New Entry
 
+    /** Material Quantity Master rows per project, loaded in the background so choosing a Project is instant.
+     * The server is still asked again on every selection; its newer data silently replaces the cached copy. */
+    var qtyMasterByProject = {};
+    function prefetchQtyMasters(projects) {
+      var queue = (projects || []).filter(function(p) { return !qtyMasterByProject[p]; });
+      (function next() {
+        var p = queue.shift();
+        if (!p) return;
+        google.script.run
+          .withSuccessHandler(function(rows) { qtyMasterByProject[p] = rows || []; next(); })
+          .withFailureHandler(function() { next(); })
+          .imsApprovalGetQtyMasterForProject(p);
+      })();
+    }
+
     function selectProjectChip(el) {
       selectChip('f-project-chips', 'f-project', el);
       var project = document.getElementById('f-project').value;
@@ -1485,8 +1501,8 @@
       if (!project) return;
 
       document.getElementById('f-planned-field').style.display = 'none';
-      google.script.run
-        .withSuccessHandler(function(rows) {
+      var usedCache = false;
+      var applyRows = function(rows) {
           qtyMasterCache = rows || [];
           if (qtyMasterCache.length) {
             // Master data exists for this project — offer Planned / Non Planned, default Planned.
@@ -1501,8 +1517,19 @@
             // No master data for this project (yet) — no toggle, straight to manual entry.
             switchEntryMode('manual');
           }
+      };
+
+      // Cached copy: show the form at once, then refresh the numbers from the server in the background.
+      if (qtyMasterByProject[project]) { usedCache = true; applyRows(qtyMasterByProject[project]); }
+      google.script.run
+        .withSuccessHandler(function(rows) {
+          qtyMasterByProject[project] = rows || [];
+          if (document.getElementById('f-project').value !== project) return; // another project was chosen meanwhile
+          if (usedCache) qtyMasterCache = rows || []; // fresh Remaining values; the form stays as it is
+          else applyRows(rows);
         })
         .withFailureHandler(function(err) {
+          if (usedCache) return;
           qtyMasterCache = [];
           switchEntryMode('manual');
         })
