@@ -1491,6 +1491,13 @@
       })();
     }
 
+    /** Drops the cached Quantity Master of one project (or all) after an entry/cancel changed Remaining, and reloads it. */
+    function refreshQtyCache(project) {
+      var list = project ? [project] : requestableProjects.slice();
+      list.forEach(function(p) { delete qtyMasterByProject[p]; });
+      prefetchQtyMasters(list);
+    }
+
     function selectProjectChip(el) {
       selectChip('f-project-chips', 'f-project', el);
       var project = document.getElementById('f-project').value;
@@ -1871,6 +1878,7 @@
             var extra = res.qtySynced ? (' Remaining updated to ' + res.remainingAfter + '.') : '';
             msg.textContent = 'Request #' + res.srNo + ' created' + (entryStatus === 'Done' ? ' — approval flow started.' : ' as a draft.') + extra;
 
+            refreshQtyCache(project);
             document.querySelectorAll('#f-project-chips .chip, #f-materialtype-chips .chip').forEach(function(c){ c.classList.remove('selected'); });
             document.getElementById('f-project').value = '';
             document.getElementById('f-materialtype').value = '';
@@ -2986,6 +2994,7 @@
           closeCancelModal();
           loadCancelList();
           loadDashboard();
+          refreshQtyCache();
           var text = (res.doneCount || 0) + ' of ' + (res.total || 0) + ' requests cancelled.';
           if (failed.length) text += '\nNot cancelled: ' + failed.map(function(r) { return '#' + r.srNo + ' (' + r.error + ')'; }).join('; ');
           alert(text);
@@ -3016,6 +3025,7 @@
             closeCancelModal();
             loadCancelList();
             loadDashboard();
+            refreshQtyCache();
             var extra = res.qtyRestored ? (' Remaining restored to ' + res.remainingAfter + '.') : '';
             alert('Request #' + srNo + ' cancelled.' + extra);
           } else {
