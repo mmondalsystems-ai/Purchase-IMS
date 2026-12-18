@@ -847,16 +847,11 @@ def _blocking_predecessor(req, stage_key):
     return {"key": earliest, "name": STAGE_BY_KEY[earliest]["name"], "approver": prev["approver"] if prev else ""}
 
 
-def _bulk_po_rate_emails(people_map):
-    return [resolve_email(n, people_map) for n in cfg.BULK_PO_RATE_APPROVERS if resolve_email(n, people_map)]
-
-
 def imsApprovalGetMyQueue(user, asEmail=None):
     _, _, current, is_admin = _identity(user, asEmail)
     with db.connection() as conn:
         ctx = _load_context(conn)
         reqs = _requests_impl(conn, current, is_admin, ctx)
-    bulk_po_rate_ok = current in _bulk_po_rate_emails(ctx["people"])
 
     queue = []
     for req in reqs:
@@ -901,7 +896,6 @@ def imsApprovalGetMyQueue(user, asEmail=None):
                 "blockedByApprover": blocker["approver"] if blocker else "",
                 "planned": sd["planned"], "status": sd["status"], "approver": sd["approver"],
                 "canAct": sd["canCurrentUserAct"],
-                "bulkAllowed": (stage["key"] != "poRate") or bulk_po_rate_ok,
                 "_plannedDt": sd["_plannedDt"],
             })
 
@@ -1205,14 +1199,6 @@ def _act_on_many(user, payload, shared_fields):
     if len(items) > 50:
         return {"success": False, "successCount": 0, "failureCount": len(items), "results": [],
                 "error": "Select 50 or fewer requests at a time."}
-    # Approving several PO Rate Stage requests at once is limited to the people in cfg.BULK_PO_RATE_APPROVERS.
-    if len(items) > 1 and any((it or {}).get("stageKey") == "poRate" for it in items):
-        _, _, current, _ = _identity(user, (payload or {}).get("asEmail"))
-        with db.connection() as conn:
-            allowed = _bulk_po_rate_emails(read_people_map(conn))
-        if current not in allowed:
-            return {"success": False, "successCount": 0, "failureCount": len(items), "results": [],
-                    "error": "You are not allowed to approve several PO Rate Stage requests at once."}
     seen, results = set(), []
     for item in items:
         sr_no = (item or {}).get("srNo")
