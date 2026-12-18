@@ -86,6 +86,9 @@ def _csv_env(name: str, default: str = "") -> list:
 
 
 # Admins see every stage and can act on any stage (same as IMSAPPROVAL_ADMIN_EMAILS).
+# People (names as in the People master) who may approve several PO Rate Stage requests at once.
+BULK_PO_RATE_APPROVERS = ("rishabh prajapati",)
+
 ADMIN_EMAILS = _csv_env("ADMIN_EMAILS", "bnaskar.systems@oswalgroup.net")
 
 # Users who get the extra "Generate Report" page (Non Planned report). Nobody else sees it.

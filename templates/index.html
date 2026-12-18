@@ -2326,7 +2326,7 @@
     function getBulkSelectableItems(stageKey) {
       var s = stageCfgByKey(stageKey);
       if (!canBulkApproveStage(s)) return [];
-      return queueGroup(stageKey).filter(function(item) { return !!item.canAct; });
+      return queueGroup(stageKey).filter(function(item) { return !!item.canAct && item.bulkAllowed !== false; });
     }
 
     function selectedCountForStage(stageKey) {
@@ -2420,7 +2420,7 @@
       var stageLine = '<div class="queue-sub">Pending at: <b>' + escapeHtml(item.stageName || s.name) + '</b></div>';
       var approverLine = item.approver
         ? '<div class="queue-sub">Assigned to: <b>' + escapeHtml(item.approver) + '</b></div>' : '';
-      var selectable = item.canAct && canBulkApproveStage(s);
+      var selectable = item.canAct && canBulkApproveStage(s) && item.bulkAllowed !== false;
       var itemKey = queueItemKey(item.stageKey, item.srNo);
       var selected = !!selectedQueueItems[itemKey];
       var selectHtml = selectable
