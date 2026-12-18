@@ -2315,6 +2315,8 @@
       // requests often share the same PO No, so selecting several and filling
       // those fields once (via the shared-fields modal) is still supported.
       if (stageDef.key === 'poEntry') return true;
+      // PO Rate Stage: its only extra field (Remarks) is optional, so several requests can be approved at once.
+      if (stageDef.key === 'poRate') return true;
       return !(stageDef.extra && stageDef.extra.length);
     }
 
@@ -2680,7 +2682,7 @@
       // Stages with required extra fields (currently just PO Preparation Stage) collect
       // those fields ONCE via a modal, then apply them to every selected request —
       // rather than the plain confirm-and-approve path used for fieldless stages.
-      if (s && s.extra && s.extra.length) {
+      if (s && s.extra && s.extra.length && s.key !== 'poRate') {
         openBulkExtraFieldsModal(stageKey, selectedItems);
         return;
       }
