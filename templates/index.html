@@ -843,8 +843,19 @@
     @media (min-width: 761px) {
       #sidebarEdge {
         display:block; position:fixed; left:0; top:0; bottom:0; width:10px; z-index:60;
-        background:linear-gradient(90deg, rgba(77,143,240,.45), rgba(77,143,240,0));
+        background:linear-gradient(90deg, rgba(77,143,240,.35), rgba(77,143,240,0));
       }
+      /* Visible hint tab: tells people that a menu slides out from the left edge. */
+      #sidebarEdge .edge-tab {
+        position:absolute; left:0; top:50%; transform:translateY(-50%);
+        background:var(--navy); color:#fff; font-size:13px; font-weight:700; letter-spacing:.4px;
+        padding:16px 8px 16px 6px; border-radius:0 10px 10px 0;
+        writing-mode:vertical-rl; text-orientation:mixed;
+        box-shadow:4px 0 18px rgba(7,21,47,.25); cursor:pointer; white-space:nowrap;
+        animation:edgeTabNudge 2.4s ease-in-out infinite;
+      }
+      #sidebarEdge .edge-tab::before { content:'\25B6'; display:block; font-size:10px; margin-bottom:8px; writing-mode:horizontal-tb; }
+      @keyframes edgeTabNudge { 0%,100% { padding-left:6px; } 50% { padding-left:12px; } }
       #sidebar {
         position:fixed; left:0; top:0; bottom:0; z-index:70;
         transform:translateX(-100%);
@@ -866,7 +877,7 @@
 
   <div id="mobileOverlay" onclick="toggleMobileMenu(false)"></div>
   <div id="app">
-    <div id="sidebarEdge"></div>
+    <div id="sidebarEdge"><div class="edge-tab">Menu</div></div>
     <div id="sidebar">
       <div class="brand">
         <span class="icon">🏢</span>
