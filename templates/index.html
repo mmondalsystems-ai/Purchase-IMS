@@ -837,6 +837,26 @@
       .pr-info { grid-template-columns:1fr; }
       .pr-status { padding:7px 12px; font-size:12.5px; }
     }
+
+    /* Auto-hiding sidebar (desktop): slides in when the mouse touches the left edge of the screen. */
+    #sidebarEdge { display:none; }
+    @media (min-width: 761px) {
+      #sidebarEdge {
+        display:block; position:fixed; left:0; top:0; bottom:0; width:10px; z-index:60;
+        background:linear-gradient(90deg, rgba(77,143,240,.45), rgba(77,143,240,0));
+      }
+      #sidebar {
+        position:fixed; left:0; top:0; bottom:0; z-index:70;
+        transform:translateX(-100%);
+        box-shadow:none;
+        transition:transform .28s cubic-bezier(.4,0,.2,1) .25s, box-shadow .28s ease .25s;
+      }
+      #sidebarEdge:hover ~ #sidebar, #sidebar:hover {
+        transform:translateX(0);
+        box-shadow:18px 0 50px rgba(7,21,47,.30);
+        transition-delay:0s;
+      }
+    }
   </style>
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>IMS Purchase Approval Tracker</title>
@@ -846,6 +866,7 @@
 
   <div id="mobileOverlay" onclick="toggleMobileMenu(false)"></div>
   <div id="app">
+    <div id="sidebarEdge"></div>
     <div id="sidebar">
       <div class="brand">
         <span class="icon">🏢</span>
