@@ -1238,6 +1238,12 @@
     // Fixed UOM options offered for Non Planned entries (Planned entries auto-fill UOM from
     // Material Quantity Master instead). Sourced from the UOM values actually in use across
     // the Material Quantity Master, deduplicated and uppercased.
+    // Scrolling the page with the mouse wheel must never change a focused number field (Quantity etc.).
+    document.addEventListener('wheel', function(e) {
+      var a = document.activeElement;
+      if (a && a.tagName === 'INPUT' && a.type === 'number') a.blur();
+    }, { passive: true });
+
     var UOM_OPTIONS = ['NOS','PAIR','MTR','BAGS','KG','SQFT','MT','SET','BOX','PKT','CFT','ROLL','LTR','PCS','LOT','JOB','CUM','RMT','FOOT','LS','NO','SQM','CAN','BAG','FT','GRM','TRUCK','RIM','DRUM','ML','COIL'];
     var modalCtx = null;
     var bulkModalCtx = null;
