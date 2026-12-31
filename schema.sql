@@ -34,6 +34,7 @@ create table if not exists ims_vendors (
 -- Sheet tab: Material Master
 create table if not exists ims_materials (
   name     text primary key,
+  uom      text not null default '',
   added_on timestamptz not null default now()
 );
 
@@ -268,6 +269,17 @@ begin
     where btrim(v) <> ''
     on conflict (name) do nothing;
     get diagnostics n_materials = row_count;
+  end if;
+
+  -- Material Master UOM column: [{name, uom}]. Sets the fixed UOM of a material (blank = no fixed UOM).
+  if p ? 'material_uoms' then
+    insert into ims_materials (name, uom)
+    select distinct on (btrim(x ->> 'name'))
+           btrim(x ->> 'name'), btrim(coalesce(x ->> 'uom', ''))
+    from jsonb_array_elements(p -> 'material_uoms') as x
+    where btrim(coalesce(x ->> 'name', '')) <> ''
+    order by btrim(x ->> 'name')
+    on conflict (name) do update set uom = excluded.uom;
   end if;
 
   if p ? 'tasks' then

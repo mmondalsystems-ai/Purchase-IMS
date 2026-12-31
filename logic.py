@@ -444,6 +444,13 @@ def imsApprovalGetMaterials():
     return sorted(r["name"] for r in rows if r["name"])
 
 
+def imsApprovalGetMaterialUoms():
+    """Materials that have a fixed UOM in the Material Master: {material name: UOM}."""
+    with db.connection() as conn:
+        rows = conn.execute("select name, uom from ims_materials where btrim(coalesce(uom, '')) <> ''").fetchall()
+    return {r["name"]: r["uom"].strip() for r in rows}
+
+
 def imsApprovalGetTasks():
     with db.connection() as conn:
         rows = conn.execute("select name from ims_tasks").fetchall()
@@ -592,6 +599,17 @@ def imsApprovalSubmitRequest(user, payload):
         uom = str(payload.get("uom") or "").strip()
         if not uom:
             raise UserError("UOM is required.")
+        # A material that has a UOM in the Material Master can only be requested in that UOM.
+        with db.connection() as conn:
+            fixed = conn.execute(
+                "select btrim(uom) as uom from ims_materials where lower(btrim(name)) = lower(btrim(%s)) "
+                "and btrim(coalesce(uom, '')) <> '' limit 1",
+                (str(payload.get("materialName") or ""),),
+            ).fetchone()
+        if fixed and fixed["uom"].lower() != uom.lower():
+            raise UserError('UOM for "%s" is fixed as %s in the Material Master.' % (str(payload.get("materialName")).strip(), fixed["uom"]))
+        if fixed:
+            uom = fixed["uom"]
         if not str(payload.get("taskName") or "").strip():
             raise UserError("Task Name is required.")
         if not str(payload.get("pointOfUses") or "").strip():

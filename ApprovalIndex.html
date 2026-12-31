@@ -1230,6 +1230,9 @@
     var purchaseRequestFocusSrNos = null;
     var vendorsCache = [];
     var materialsCache = [];
+    // Material Master UOM per material (lower-case name -> UOM). A material listed here is locked to that UOM.
+    var materialUomMap = {};
+    function masterUomFor(name) { return materialUomMap[String(name || '').trim().toLowerCase()] || ''; }
     var tasksCache = [];
     var qtyMasterCache = []; // Material Quantity Master rows, scoped to the currently selected project
     // Fixed UOM options offered for Non Planned entries (Planned entries auto-fill UOM from
@@ -1371,6 +1374,11 @@
       google.script.run.withSuccessHandler(function(materials) {
         materialsCache = materials;
       }).imsApprovalGetMaterials();
+
+      google.script.run.withSuccessHandler(function(map) {
+        materialUomMap = {};
+        Object.keys(map || {}).forEach(function(k) { materialUomMap[k.trim().toLowerCase()] = map[k]; });
+      }).imsApprovalGetMaterialUoms();
 
       google.script.run.withSuccessHandler(function(tasks) {
         tasksCache = tasks || [];
@@ -1694,6 +1702,27 @@
       syncFromSelect();
     }
 
+    /** Non Planned entry: a material with a UOM in the Material Master locks the UOM field to it;
+     * a material without one lets the user pick any UOM from the dropdown. */
+    function onManualMaterialChange() {
+      var uomSel = document.getElementById('f-uom-manual');
+      var mu = masterUomFor(document.getElementById('f-material-manual').value);
+      if (mu) {
+        var has = Array.prototype.some.call(uomSel.options, function(o) { return o.value === mu; });
+        if (!has) { var o = document.createElement('option'); o.value = mu; o.textContent = mu; uomSel.appendChild(o); }
+        uomSel.value = mu;
+        uomSel.disabled = true;
+        uomSel.title = 'UOM is fixed in the Material Master for this material';
+      } else {
+        if (uomSel.disabled) uomSel.value = '';
+        uomSel.disabled = false;
+        uomSel.title = '';
+      }
+    }
+    document.addEventListener('change', function(e) {
+      if (e.target && e.target.id === 'f-material-manual') onManualMaterialChange();
+    });
+
     function initSearchableMaterialBoxes() { makeSearchable('f-material'); makeSearchable('f-material-manual'); makeSearchable('f-taskname'); }
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', initSearchableMaterialBoxes);
     else initSearchableMaterialBoxes();
@@ -1724,6 +1753,7 @@
         return '<option value="' + escapeHtml(u) + '">' + escapeHtml(u) + '</option>';
       }).join('');
       uomSel.value = '';
+      uomSel.disabled = false;
       var sel = document.getElementById('f-material-manual');
       sel.innerHTML = '<option value="">Select material...</option>' + materialsCache.map(function(m) {
         return '<option value="' + escapeHtml(m) + '">' + escapeHtml(m) + '</option>';
@@ -1808,6 +1838,7 @@
       var opt = sel.options[sel.selectedIndex];
       var remaining = opt ? opt.getAttribute('data-remaining') : null;
       var uom = opt ? opt.getAttribute('data-uom') : null;
+      if (opt && opt.value && masterUomFor(opt.value)) uom = masterUomFor(opt.value); // Material Master UOM wins
       var qtyInput = document.getElementById('f-quantity');
       var uomInput = document.getElementById('f-uom');
       var hint = document.getElementById('remainingHint');

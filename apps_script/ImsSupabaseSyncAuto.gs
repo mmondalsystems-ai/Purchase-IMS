@@ -67,6 +67,7 @@ function ImsSupabaseSyncAuto_check() {
     var payload = {
       vendors: ImsSupabaseSync_buildSingleColumn_('Vendor Master'),
       materials: ImsSupabaseSync_buildSingleColumn_('Material Master'),
+      material_uoms: ImsSupabaseSync_buildMaterialUoms_(),
       tasks: ImsSupabaseSync_buildTasks_(),
       stage_config: ImsSupabaseSync_buildStageConfig_(),
       people: ImsSupabaseSync_buildPeople_()

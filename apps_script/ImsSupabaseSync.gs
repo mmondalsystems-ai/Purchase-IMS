@@ -45,6 +45,7 @@ function ImsSupabaseSync_run_(overwriteRemaining) {
     people: ImsSupabaseSync_buildPeople_(),
     vendors: ImsSupabaseSync_buildSingleColumn_('Vendor Master'),
     materials: ImsSupabaseSync_buildSingleColumn_('Material Master'),
+    material_uoms: ImsSupabaseSync_buildMaterialUoms_(),
     tasks: ImsSupabaseSync_buildTasks_(),
     stage_config: ImsSupabaseSync_buildStageConfig_(),
     access_control: ImsSupabaseSync_buildAccessControl_()
@@ -134,6 +135,17 @@ function ImsSupabaseSync_buildSingleColumn_(sheetName) {
   for (var i = 1; i < rows.length; i++) {
     var v = ImsSupabaseSync_text_(rows[i][0]);
     if (v) out.push(v);
+  }
+  return out;
+}
+
+/** Material Master tab: column A = Material Name, column B = UOM (blank = no fixed UOM). */
+function ImsSupabaseSync_buildMaterialUoms_() {
+  var rows = ImsSupabaseSync_values_('Material Master');
+  var out = [];
+  for (var i = 1; i < rows.length; i++) {
+    var name = ImsSupabaseSync_text_(rows[i][0]);
+    if (name) out.push({ name: name, uom: ImsSupabaseSync_text_(rows[i][1]) });
   }
   return out;
 }
