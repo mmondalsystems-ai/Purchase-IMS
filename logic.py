@@ -1573,6 +1573,7 @@ API = {
     "imsApprovalGetMaterialTypesForClient": (imsApprovalGetMaterialTypesForClient, False),
     "imsApprovalGetVendors": (imsApprovalGetVendors, False),
     "imsApprovalGetMaterials": (imsApprovalGetMaterials, False),
+    "imsApprovalGetMaterialUoms": (imsApprovalGetMaterialUoms, False),
     "imsApprovalGetTasks": (imsApprovalGetTasks, False),
     "imsApprovalGetQtyMasterForProject": (imsApprovalGetQtyMasterForProject, False),
     "imsApprovalGetCurrentUserEmail": (imsApprovalGetCurrentUserEmail, True),
