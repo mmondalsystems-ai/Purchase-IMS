@@ -1106,9 +1106,22 @@ def _act_on_stage(user, payload):
 
         if stage_key == "poEntry" and adv_now == "Yes":
             _set_advance_posting(conn, req["sr_no"], stages.get("rateApproval"), ts, project, material_type, ctx)
+            _set_advance_payment_planned(conn, req["sr_no"], stages.get("rateApproval"), ts)
 
         if not get_next_stage_key(stage_key, adv_now):
             conn.execute("update ims_requests set status = 'Done' where sr_no = %s", (req["sr_no"],))
+
+
+def _set_advance_payment_planned(conn, sr_no, rate_row, ts):
+    """Advance Payment Stage: as soon as PO Preparation is saved with Advance Payment Required = Yes, its planned
+    date is Rate Approval's planned date + 1 day (Sunday / holiday moves to the next working day)."""
+    base = rate_row["planned_at"] if rate_row else None
+    planned = planned_after(base, 1) if base else planned_after(ts, 1)
+    conn.execute(
+        "insert into ims_request_stages (sr_no, stage_key, planned_at, status) values (%s,'advancePayment',%s,%s) "
+        "on conflict (sr_no, stage_key) do update set planned_at = excluded.planned_at "
+        "where ims_request_stages.actual_at is null",
+        (sr_no, planned, status_values("advancePayment")["pending"]))
 
 
 def _set_advance_posting(conn, sr_no, rate_row, ts, project, material_type, ctx):
@@ -1191,9 +1204,13 @@ def _edit_po_entry(user, payload):
             posting = stages.get("advancePosting")
             if new.get("advancePaymentRequired") == "Yes":
                 _set_advance_posting(conn, req["sr_no"], stages.get("rateApproval"), now(), project, material_type, ctx)
-            elif posting and posting["actual_at"] is None:
-                conn.execute("update ims_request_stages set planned_at = null where sr_no = %s and stage_key = 'advancePosting'",
-                             (req["sr_no"],))
+                _set_advance_payment_planned(conn, req["sr_no"], stages.get("rateApproval"), now())
+            else:
+                if posting and posting["actual_at"] is None:
+                    conn.execute("update ims_request_stages set planned_at = null where sr_no = %s and stage_key = 'advancePosting'",
+                                 (req["sr_no"],))
+                conn.execute("update ims_request_stages set planned_at = null where sr_no = %s and stage_key = 'advancePayment' "
+                             "and actual_at is null", (req["sr_no"],))
         log.info("PO Preparation details of request %s edited by %s", req["sr_no"], current)
 
 
