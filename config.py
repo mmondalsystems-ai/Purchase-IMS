@@ -13,6 +13,24 @@ BASE_DIR = Path(__file__).resolve().parent
 
 APP_TZ = ZoneInfo(os.getenv("APP_TIMEZONE", "Asia/Kolkata"))
 
+# Declared company holidays. No planned date falls on these days (or on a Sunday): such a date moves to the
+# next working day, and if that is also a holiday it keeps moving forward. Add or change dates here when the
+# holiday list changes, then redeploy.
+HOLIDAYS = [
+    (2027, 1, 1),    # New Year Day
+    (2027, 1, 23),   # Netaji Subhas Chandra Bose Jayanti
+    (2027, 1, 26),   # Republic Day
+    (2027, 3, 22),   # Holi
+    (2027, 5, 1),    # Labour Day
+    (2027, 10, 2),   # Gandhi Jayanti
+    (2027, 10, 6),   # Durga Puja - Maha Saptami
+    (2027, 10, 7),   # Durga Puja - Maha Ashtami
+    (2027, 10, 8),   # Durga Puja - Maha Nabami
+    (2027, 10, 9),   # Durga Puja - Vijayadashami
+    (2027, 10, 30),  # Next day of Diwali
+    (2027, 12, 25),  # Christmas
+]
+
 PROJECTS = [
     "Orchard Amritaya", "Orchard Anandaa", "Newtown Rajarhat",
     "Orchard Avaasa", "Titagarh", "HO", "Newtown - HO",

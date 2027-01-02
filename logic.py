@@ -71,16 +71,25 @@ def add_days(value: dt.datetime, days: int) -> dt.datetime:
     return _as_tz(value) + dt.timedelta(days=days)
 
 
+HOLIDAY_DATES = {dt.date(*h) for h in cfg.HOLIDAYS}
+
+
+def is_off_day(d: dt.date) -> bool:
+    """Sunday or a declared company holiday."""
+    return d.weekday() == 6 or d in HOLIDAY_DATES
+
+
 def skip_sunday(value: dt.datetime) -> dt.datetime:
-    """No planned date falls on a Sunday: a Sunday moves to the Monday (time of day is kept)."""
+    """No planned date falls on a Sunday or a company holiday: it moves to the next working day
+    (back-to-back off days keep moving forward). Time of day is kept."""
     value = _as_tz(value)
-    if value.weekday() == 6:
+    while is_off_day(value.date()):
         value = value + dt.timedelta(days=1)
     return value
 
 
 def planned_after(value: dt.datetime, days: int) -> dt.datetime:
-    """Planned date = value + days, moved to Monday when it lands on a Sunday.
+    """Planned date = value + days, moved to the next working day when it lands on a Sunday or holiday.
     Later stages are counted from the moved date, so the whole flow shifts with it."""
     return skip_sunday(add_days(value, days))
 
